@@ -86,8 +86,11 @@ export function runShell(opts: ShellOptions): Promise<ShellResult> {
       "$ProgressPreference='SilentlyContinue'\n" +
       "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)\n" +
       "$OutputEncoding=[Console]::OutputEncoding\n";
+    // `pwsh -File` exits 0 even when the last command failed (e.g. git, npm). Report the
+    // status of the last command, like bash does, so failures are never mistaken for success.
+    const epilogue = "\n$__ok=$?; if (-not $__ok) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\n";
     // UTF-8 BOM so Windows PowerShell 5.1 reads non-ASCII correctly too.
-    fs.writeFileSync(scriptFile, "\uFEFF" + preamble + opts.command + "\n", "utf8");
+    fs.writeFileSync(scriptFile, "\uFEFF" + preamble + opts.command + epilogue, "utf8");
     args = ["-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptFile];
   } else {
     exe = fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
