@@ -304,10 +304,18 @@ async function toolEditFile(a: any, ctx: ToolContext): Promise<ToolResult> {
   } catch {
     return fail(`File not found: ${p}`);
   }
-  const count = src.split(find).length - 1;
+  let needle = find;
+  let replacement = String(a.replace ?? "");
+  // read_file shows lines without "\r", so a multi-line `find` copied from it uses "\n".
+  // Windows files use "\r\n": retry with that line ending and keep the file's style.
+  if (!src.includes(needle) && src.includes("\r\n")) {
+    needle = needle.replace(/\r?\n/g, "\r\n");
+    replacement = replacement.replace(/\r?\n/g, "\r\n");
+  }
+  const count = src.split(needle).length - 1;
   if (count === 0) return fail("`find` text not found. Re-read the file and copy the text exactly (whitespace matters).");
   if (count > 1 && !a.replace_all) return fail(`\`find\` matches ${count} places. Add more context or set replace_all=true.`);
-  const next = a.replace_all ? src.split(find).join(String(a.replace ?? "")) : src.replace(find, () => String(a.replace ?? ""));
+  const next = a.replace_all ? src.split(needle).join(replacement) : src.replace(needle, () => replacement);
   await fs.promises.writeFile(p, next, "utf8");
   return ok(`Edited ${p} (${a.replace_all ? count : 1} replacement${count > 1 && a.replace_all ? "s" : ""}).`);
 }
