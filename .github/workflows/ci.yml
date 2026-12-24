@@ -1,0 +1,41 @@
+name: CI
+ 
+on:
+  push:
+    branches: [main]
+  pull_request:
+ 
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+ 
+  powershell-parse:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse all PowerShell scripts with PowerShell 7
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($f in 'Start-Skydive.ps1', 'scripts/win-bridge.ps1', 'scripts/Publish-ToGitHub.ps1') {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors)
+            if ($errors) { $errors | ForEach-Object { Write-Host "$f : $_" -ForegroundColor Red }; $failed = $true }
+            else { Write-Host "$f OK" }
+          }
+          if ($failed) { exit 1 }
+ 
