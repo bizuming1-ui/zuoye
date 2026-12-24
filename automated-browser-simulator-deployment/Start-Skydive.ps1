@@ -16,7 +16,7 @@
 .PARAMETER Repo
   Git URL of the repository. Defaults to $env:SKYDIVE_REPO, otherwise the URL in the param block below.
 .PARAMETER Branch
-  Branch, tag or full/short commit SHA to track (default: main). Use a tag or SHA to pin a version.
+  Branch, tag or full (40-character) commit SHA to track (default: main). Use a tag or SHA to pin a version.
 .PARAMETER InstallDir
   Where the code lives (default: %LOCALAPPDATA%\Skydive).
 .PARAMETER Port
@@ -176,12 +176,33 @@ if (Test-Path $stamp) { try { $state = Get-Content $stamp -Raw | ConvertFrom-Jso
 $needInstall = $ForceRebuild -or -not (Test-Path (Join-Path $AppDir 'node_modules')) -or -not $state -or $state.deps -ne $lockSha -or $state.appDir -ne $AppDir
 $needBuild = $needInstall -or -not (Test-Path (Join-Path $AppDir '.next/BUILD_ID')) -or $state.commit -ne $commit
 
+# A server from an earlier run may still be up. Never rebuild underneath it (Windows locks
+# the files and the open app would break): stop it first, or keep using it as it is.
+$pidFile = Join-Path $env:SKYDIVE_DATA_DIR 'server.pid'
+if ($needBuild -and (Test-Health)) {
+    Write-Step 'Stopping the previous Skydive server to apply the update'
+    $oldPid = 0
+    if (Test-Path $pidFile) { $oldPid = [int]((Get-Content $pidFile -Raw).Trim()) }
+    elseif ($onWindows) { $oldPid = [int](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess) }
+    $old = if ($oldPid) { Get-Process -Id $oldPid -ErrorAction SilentlyContinue }
+    if ($old -and $old.ProcessName -match 'node|next') {
+        Stop-Process -Id $old.Id -Force
+        Start-Sleep -Seconds 2
+    }
+    if (Test-Health) {
+        Write-Warn2 'The old server is still running - keeping it. Close it and run again to update.'
+        $needInstall = $false
+        $needBuild = $false
+    }
+}
+
 if ($needInstall) {
     Write-Step 'Installing dependencies (first run takes a minute or two)'
     if (Test-Path (Join-Path $AppDir 'package-lock.json')) {
-        Invoke-Native { npm ci --no-audit --no-fund } 'npm ci'
+        # --include=dev: the build tools are devDependencies, even if NODE_ENV=production is set.
+        Invoke-Native { npm ci --include=dev --no-audit --no-fund } 'npm ci'
     } else {
-        Invoke-Native { npm install --no-audit --no-fund } 'npm install'
+        Invoke-Native { npm install --include=dev --no-audit --no-fund } 'npm install'
     }
     Write-Ok 'Dependencies ready'
     # npm may have just created/updated package-lock.json - hash it again so the next run is a no-op.
@@ -253,6 +274,7 @@ if (Test-Health) {
     $nextBin = Join-Path $AppDir 'node_modules/next/dist/bin/next'
     $out = Join-Path $logDir 'server.log'
     $err = Join-Path $logDir 'server.err.log'
+    $previousNodeEnv = $env:NODE_ENV
     $env:NODE_ENV = 'production'
     $spawn = @{
         FilePath               = (Get-Command node).Source
@@ -262,8 +284,11 @@ if (Test-Health) {
         RedirectStandardOutput = $out
         RedirectStandardError  = $err
     }
-    if ($onWindows) { $spawn.WindowStyle = 'Hidden' }
+    # Share this console, so closing the window (or Ctrl+C) really stops the server.
+    if ($onWindows) { $spawn.NoNewWindow = $true }
     $server = Start-Process @spawn
+    $env:NODE_ENV = $previousNodeEnv   # do not leak into the caller's session
+    Set-Content -Path $pidFile -Value $server.Id
 
     $deadline = (Get-Date).AddSeconds(90)
     while (-not (Test-Health)) {
