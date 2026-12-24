@@ -67,7 +67,13 @@ class WinBridge {
         { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
       );
       this.proc = proc;
-      const bootTimer = setTimeout(() => reject(new Error("Windows bridge did not start in time. " + this.errTail)), 30000);
+      // Kill a hung process: its "exit" handler resets the state so the next call starts afresh.
+      const bootTimer = setTimeout(() => {
+        reject(new Error("Windows bridge did not start in time. " + this.errTail));
+        proc.kill();
+      }, 30000);
+      // A write to a dead bridge must not crash the server with an unhandled EPIPE.
+      proc.stdin.on("error", () => {});
 
       proc.stdout.on("data", (d: Buffer) => {
         this.buf += d.toString("utf8");
