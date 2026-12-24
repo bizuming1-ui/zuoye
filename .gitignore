@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+build/
+data/
+.env
+.env.local
+.env.*.local
+.skydive-build
+*.log
+*.tsbuildinfo
+next-env.d.ts
