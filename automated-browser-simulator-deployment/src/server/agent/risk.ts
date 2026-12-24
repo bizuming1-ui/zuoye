@@ -18,6 +18,10 @@ const BLOCKED: [RegExp, string][] = [
   [/\bformat(-volume)?\s+[a-z]:/i, "formatting a drive"],
   [/Format-Volume|Clear-Disk|Initialize-Disk|\bdiskpart\b|\bmkfs(\.\w+)?\b|\bdd\s+[^|;\n]*of=\/dev\//i, "disk-level destructive operation"],
   [/Remove-Item[^\n;|]*-Recurse[^\n;|]*\s['"]?[a-z]:\\?['"]?(\s|$|;)/i, "recursive delete of a drive root"],
+  [
+    /\b(Remove-Item|ri|rm|rmdir|rd|del)\b(?=[^\n;|]*\s-r(ec(urse)?)?\b)[^\n;|]*\s['"]?([a-z]:\\?\*?|~[\\/]?\*?|\$HOME[\\/]?\*?|\$env:USERPROFILE[\\/]?\*?)['"]?(\s|$|;|\|)/i,
+    "recursive delete of a drive root or home folder",
+  ],
   [/:\(\)\s*\{\s*:\|:&\s*\}\s*;\s*:/, "fork bomb"],
   [/\bbcdedit\b|\bcipher\s+\/w/i, "boot / secure-wipe tooling"],
 ];
@@ -25,6 +29,7 @@ const BLOCKED: [RegExp, string][] = [
 const RISKY: [RegExp, string][] = [
   [/\b(rm|rmdir|rd|del|erase|unlink|shred)\b/i, "deletes files"],
   [/Remove-Item|Clear-Content|Remove-ItemProperty/i, "deletes files or data"],
+  [/(^|[;|{(]\s*)ri\s+/im, "deletes files or data"],
   [/\b(shutdown|reboot|halt|poweroff|Restart-Computer|Stop-Computer|logoff)\b/i, "shuts down / restarts the machine"],
   [/\b(taskkill|pkill|killall|Stop-Process|kill\s+-9)\b/i, "terminates processes"],
   [/\breg(\.exe)?\s+(add|delete|import)\b|Set-ItemProperty[^\n]*HK(LM|CU)|New-ItemProperty[^\n]*HK(LM|CU)/i, "modifies the registry"],
